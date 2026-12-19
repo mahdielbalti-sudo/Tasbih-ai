@@ -1,0 +1,416 @@
+====================================================================
+FILE 1: .github/workflows/android-build.yml
+====================================================================
+name: Build Android APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-tasbih-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+====================================================================
+FILE 2: settings.gradle.kts
+====================================================================
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "VoiceTasbih"
+include(":app")
+
+====================================================================
+FILE 3: build.gradle.kts
+====================================================================
+plugins {
+    id("com.android.application") version "8.5.2" apply false
+    id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+}
+
+====================================================================
+FILE 4: gradle.properties
+====================================================================
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+kotlin.code.style=official
+
+====================================================================
+FILE 5: app/build.gradle.kts
+====================================================================
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.example.voicetasbih"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.example.voicetasbih"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0"
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.android.material:material:1.12.0")
+}
+
+====================================================================
+FILE 6: app/src/main/AndroidManifest.xml
+====================================================================
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application
+        android:allowBackup="true"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+
+====================================================================
+FILE 7: app/src/main/res/values/strings.xml
+====================================================================
+<resources>
+    <string name="app_name">سبحة الصوت</string>
+</resources>
+
+====================================================================
+FILE 8: app/src/main/res/layout/activity_main.xml
+====================================================================
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0F172A"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:id="@+id/tvStatus"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="متوقف"
+        android:textColor="#94A3B8"
+        android:textSize="18sp" />
+
+    <TextView
+        android:id="@+id/tvCount"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="0"
+        android:textColor="#FFFFFF"
+        android:textSize="72sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/tvLastHeard"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="قل: سبحان الله / الحمد لله / الله أكبر"
+        android:textColor="#CBD5E1"
+        android:textSize="15sp" />
+
+    <Button
+        android:id="@+id/btnToggle"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="36dp"
+        android:text="ابدأ العد الصوتي"
+        android:textSize="18sp" />
+
+    <Button
+        android:id="@+id/btnReset"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="12dp"
+        android:text="تصفير العداد"
+        android:textColor="#E2E8F0"
+        android:textSize="16sp" />
+</LinearLayout>
+
+====================================================================
+FILE 9: app/src/main/java/com/example/voicetasbih/MainActivity.kt
+====================================================================
+package com.example.voicetasbih
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.widget.Button
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var tvStatus: TextView
+    private lateinit var tvCount: TextView
+    private lateinit var tvLastHeard: TextView
+    private lateinit var btnToggle: Button
+    private lateinit var btnReset: Button
+
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var isListening = false
+    private var count = 0
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val phrases = listOf(
+        "أستغفر الله"
+        "سبحان الله",
+        "الحمد لله",
+        "الله أكبر",
+        "الله اكبر",
+        "لا إله إلا الله",
+        "لا اله الا الله"
+    )
+
+    private val requestAudioPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) startListeningLoop()
+            else tvStatus.text = "يلزم إذن الميكروفون"
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        tvStatus = findViewById(R.id.tvStatus)
+        tvCount = findViewById(R.id.tvCount)
+        tvLastHeard = findViewById(R.id.tvLastHeard)
+        btnToggle = findViewById(R.id.btnToggle)
+        btnReset = findViewById(R.id.btnReset)
+
+        val prefs = getSharedPreferences("tasbih_prefs", MODE_PRIVATE)
+        count = prefs.getInt("count", 0)
+        tvCount.text = count.toString()
+
+        btnToggle.setOnClickListener {
+            if (!isListening) {
+                checkPermissionAndStart()
+            } else {
+                stopListeningLoop()
+            }
+        }
+
+        btnReset.setOnClickListener {
+            count = 0
+            prefs.edit().putInt("count", 0).apply()
+            tvCount.text = "0"
+            tvLastHeard.text = "تم التصفير"
+        }
+    }
+
+    private fun checkPermissionAndStart() {
+        val granted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (granted) startListeningLoop()
+        else requestAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun startListeningLoop() {
+        isListening = true
+        btnToggle.text = "إيقاف العد"
+        tvStatus.text = "يستمع..."
+        initRecognizerIfNeeded()
+        launchRecognition()
+    }
+
+    private fun stopListeningLoop() {
+        isListening = false
+        handler.removeCallbacksAndMessages(null)
+        btnToggle.text = "ابدأ العد الصوتي"
+        tvStatus.text = "متوقف"
+        speechRecognizer?.stopListening()
+    }
+
+    private fun initRecognizerIfNeeded() {
+        if (speechRecognizer != null) return
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            tvStatus.text = "التعرف الصوتي غير متوفر على الهاتف"
+            isListening = false
+            return
+        }
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            setRecognitionListener(object : RecognitionListener {
+                override fun onResults(results: Bundle?) {
+                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    if (!matches.isNullOrEmpty()) {
+                        processSpokenMatches(matches)
+                    }
+                    restartDelayed()
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onReadyForSpeech(params: Bundle?) {
+                    if (isListening) tvStatus.text = "يستمع..."
+                }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(error: Int) {
+                    restartDelayed()
+                }
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+        }
+    }
+
+    private fun launchRecognition() {
+        if (!isListening) return
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+        }
+        try {
+            speechRecognizer?.startListening(intent)
+        } catch (_: Exception) {
+            restartDelayed()
+        }
+    }
+
+    private fun processSpokenMatches(matches: List<String>) {
+        val joined = matches.joinToString(" ")
+        val matched = phrases.any { joined.contains(it, ignoreCase = true) }
+        if (matched) {
+            count += 1
+            getSharedPreferences("tasbih_prefs", MODE_PRIVATE).edit().putInt("count", count).apply()
+            tvCount.text = count.toString()
+            tvLastHeard.text = "سُمع: ${matches.first()}"
+            if (count % 33 == 0 || count % 100 == 0) {
+                vibrateShort()
+            }
+        }
+    }
+
+    private fun vibrateShort() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val manager = getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager
+            manager.defaultVibrator.vibrate(
+                VibrationEffect.createOneShot(180, VibrationEffect.DEFAULT_AMPLITUDE)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            val vibrator = getSystemService(VIBRATOR_SERVICE) as Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(180, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(180)
+            }
+        }
+    }
+
+    private fun restartDelayed() {
+        if (!isListening) return
+        handler.removeCallbacksAndMessages(null)
+        handler.postDelayed({ launchRecognition() }, 350)
+    }
+
+    override fun onDestroy() {
+        stopListen ingLoop()
+        speechRecognizer?.destroy()
+        super.onDestroy()
+    }
+}
+import pathlib, re
+
+text = pathlib.Path("bundle.txt").read_text(encoding="utf-8")
+parts = re.split(r"=+\s*\nFILE \d+:\s*(.+?)\n=+\s*\n", text)
+
+for i in range(1, len(parts), 2):
+    rel_path = parts[i].strip()
+    content = parts[i + 1].rstrip() + "\n"
+    out = pathlib.Path(rel_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(content, encoding="utf-8")
+    print("Wrote:", rel_path)
+
+
+
+
